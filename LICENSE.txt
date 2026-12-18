@@ -1,0 +1,14 @@
+城市与地铁 社区修改版 · 云存档服务
+Community Edition · Cloud Save Worker
+
+Copyright © 2026 VinsonFung（原版游戏）. All rights reserved.
+
+本仓库是《城市与地铁》非官方社区修改版的配套云端服务代码，仅用于学习、研究与非商业游玩。
+原版与社区改版均严禁商业使用：不得收费游玩、出售、投放广告、接受商业赞助或用于其他商业变现；
+免费发布、修改或改名不构成例外。
+
+使用本服务须遵守原版仓库 https://github.com/VinsonFung/city-and-metro 的 LICENSE.txt，
+以及 THIRD_PARTY_NOTICES.txt 与 licenses/ 下的第三方许可。
+
+本仓库不提供、不托管、不运营任何在线服务，也不收集玩家个人数据；服务由使用者自行部署到自己的
+Cloudflare 账号。同步码仅在客户端生成，服务端只保存其 SHA-256 摘要，存档正文不参与任何游戏计算。

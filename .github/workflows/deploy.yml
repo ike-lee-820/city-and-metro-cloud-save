@@ -1,0 +1,96 @@
+name: 部署云存档 Worker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cloud-save-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WORKER_NAME: ${{ vars.WORKER_NAME }}
+      ENDPOINT: https://metro.iobit.de5.net
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 检查 Secrets 已配置
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::缺少 Secret CLOUDFLARE_API_TOKEN（需 Workers 编辑 + D1 编辑权限）"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::缺少 Secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          echo "凭证已配置"
+
+      - name: 对齐 Worker 名称（覆盖已绑定域名的 Hello World 模板）
+        run: |
+          if [ -n "$WORKER_NAME" ]; then
+            sed -i "s/^name = .*/name = \"$WORKER_NAME\"/" wrangler.toml
+            echo "Worker name -> $WORKER_NAME"
+          else
+            grep '^name = ' wrangler.toml
+          fi
+          grep -E '^(name|\[\[routes\]\]|pattern|custom_domain|binding|database_id)' wrangler.toml
+
+      - name: 校验 Worker 脚本与配置
+        run: |
+          node --check src/index.js
+          python3 - <<'PY'
+          import tomllib
+          d = tomllib.load(open('wrangler.toml', 'rb'))
+          assert d['routes'][0]['pattern'] == 'metro.iobit.de5.net'
+          assert d['routes'][0]['custom_domain'] is True
+          assert d['d1_databases'][0]['binding'] == 'DB'
+          assert d['d1_databases'][0]['database_id'] == 'f68972da-ced7-4e48-b3b9-dee138a96ced'
+          print('配置校验通过：固定域名 + binding=DB + 已有 D1')
+          PY
+
+      - name: 建表（幂等，不清空已有存档）
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute city-and-metro-saves --remote --file=./schema.sql
+
+      - name: 部署 Worker 并绑定自定义域
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: 验证健康检查（区分 Hello World 与真实服务）
+        run: |
+          set -e
+          for i in 1 2 3 4 5; do
+            BODY=$(curl -sS -m 20 "$ENDPOINT/api/health" || true)
+            echo "第 $i 次：$BODY"
+            echo "$BODY" | grep -q '"service":"city-and-metro-cloud-save"' && break
+            sleep 8
+          done
+          echo "$BODY" > health.json
+          if ! echo "$BODY" | grep -q '"ok":true'; then
+            if echo "$BODY" | grep -qi 'hello world'; then
+              echo "::error::域名仍返回 Hello World：Worker 代码没有部署到绑定该域名的 Worker。请设置 Repository Variable WORKER_NAME 为那个 Worker 的名字后重新运行。"
+            else
+              echo "::error::健康检查未通过，请检查 Cloudflare Access / 防火墙策略与自定义域绑定。"
+            fi
+            exit 1
+          fi
+          echo "服务已上线：$BODY"
+          echo "## 部署结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 健康检查：$BODY" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 固定域名：$ENDPOINT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 验证 CORS 头
+        run: |
+          curl -sS -m 20 -D - -o /dev/null "$ENDPOINT/api/health" -H 'Origin: https://example.com' | tee headers.txt
+          grep -qi '^access-control-allow-origin:' headers.txt || { echo "::error::缺少 CORS 头，客户端会报 Failed to fetch"; exit 1; }
+          echo "CORS 正常，客户端可跨域访问"
