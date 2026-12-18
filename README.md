@@ -22,7 +22,7 @@
 
 ## 一键部署（GitHub Actions）
 
-推送到 `main` 或在 Actions 手动运行 `部署云存档 Worker`，工作流会依次：
+在 Actions 手动运行 `部署云存档 Worker`；若想推送到 `main` 就自动部署，再加一个 Repository Variable `DEPLOY_ON_PUSH=true`（默认关闭，避免没配 Secrets 时推送产生失败记录）。工作流会依次：
 
 1. 把 `wrangler.toml` 的 `name` 对齐到 `WORKER_NAME`（如设置）
 2. 幂等执行 `schema.sql` 建表（`CREATE TABLE IF NOT EXISTS`，不会清空已有存档）

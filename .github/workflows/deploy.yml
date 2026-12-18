@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   deploy:
+    # 默认手动运行；配置好 Secrets 后设 Repository Variable DEPLOY_ON_PUSH=true 即可推送自动部署。
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_ON_PUSH == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
